@@ -1,0 +1,10 @@
+node_modules
+client/node_modules
+client/dist
+.git
+.gitignore
+server/.env
+*.log
+PROJECT_REPORT.docx
+eMindCare_Introductory_Chapters.docx
+emindcare.png

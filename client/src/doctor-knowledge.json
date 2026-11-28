@@ -1,0 +1,93 @@
+[
+  {
+    "id": "DK-GAD-01",
+    "condition": "Generalized Anxiety Disorder (GAD-7)",
+    "category": "anxiety",
+    "symptoms": [
+      "Feeling nervous, anxious, or on edge",
+      "Not being able to stop or control worrying",
+      "Worrying too much about different things",
+      "Trouble relaxing",
+      "Being so restless that it is hard to sit still",
+      "Becoming easily annoyed or irritable",
+      "Feeling afraid, as if something awful might happen"
+    ],
+    "initial_guidance": "Evidence-based CBT strategies, structured relaxation techniques, paced breathing, reducing avoidance, and consistent sleep and exercise routines are first-line steps in standard clinical guidance.",
+    "red_flags": [
+      "Severe or escalating panic symptoms",
+      "Suicidal ideation or self-harm intent",
+      "Complete functional impairment in daily activities"
+    ],
+    "questions": [
+      "Over the last 2 weeks, how often have you felt nervous, anxious, or on edge?",
+      "How often have you not been able to stop or control worrying?",
+      "How often have you been worrying too much about different things?",
+      "How often have you had trouble relaxing?",
+      "How often have you been so restless that it is hard to sit still?",
+      "How often have you become easily annoyed or irritable?",
+      "How often have you felt afraid, as if something awful might happen?"
+    ],
+    "options": [
+      { "value": "not-at-all", "label": "Not at all", "points": 0 },
+      { "value": "several-days", "label": "Several days", "points": 1 },
+      { "value": "more-than-half", "label": "More than half the days", "points": 2 },
+      { "value": "nearly-every-day", "label": "Nearly every day", "points": 3 }
+    ],
+    "bands": [
+      { "min": 0, "max": 4, "severity": "low", "stage": "Minimal anxiety" },
+      { "min": 5, "max": 9, "severity": "low", "stage": "Mild anxiety" },
+      { "min": 10, "max": 14, "severity": "moderate", "stage": "Moderate anxiety" },
+      { "min": 15, "max": 21, "severity": "high", "stage": "Severe anxiety" }
+    ],
+    "reference": "Spitzer, R. L., Kroenke, K., Williams, J. B., & Löwe, B. (2006). A brief measure for assessing generalized anxiety disorder: the GAD-7. Archives of Internal Medicine, 166(10), 1092–1097.",
+    "disclaimer": "This assessment is an educational tool based on validated clinical screening frameworks and does not substitute for a formal professional medical diagnosis."
+  },
+  {
+    "id": "DK-PHQ-02",
+    "condition": "Depressive Symptoms (PHQ-9)",
+    "category": "depression",
+    "symptoms": [
+      "Little interest or pleasure in doing things",
+      "Feeling down, depressed, or hopeless",
+      "Trouble falling or staying asleep, or sleeping too much",
+      "Feeling tired or having little energy",
+      "Poor appetite or overeating",
+      "Feeling bad about yourself or that you have let people down",
+      "Trouble concentrating on things",
+      "Moving or speaking slowly, or being fidgety and restless",
+      "Thoughts of being better off dead or of hurting yourself"
+    ],
+    "initial_guidance": "Behavioral activation, supportive social connection, consistent daily routines, sleep hygiene and gentle physical activity are commonly recommended first steps alongside professional support.",
+    "red_flags": [
+      "Active thoughts of suicide or self-harm",
+      "Severe psychomotor agitation or retardation",
+      "Profound social isolation and detachment"
+    ],
+    "questions": [
+      "Over the last 2 weeks, how often have you had little interest or pleasure in doing things?",
+      "How often have you felt down, depressed, or hopeless?",
+      "How often have you had trouble falling or staying asleep, or sleeping too much?",
+      "How often have you felt tired or had little energy?",
+      "How often have you had a poor appetite or been overeating?",
+      "How often have you felt bad about yourself or that you are a failure or have let yourself or your family down?",
+      "How often have you had trouble concentrating on things, such as reading or watching television?",
+      "How often have you moved or spoken so slowly that others noticed, or been so fidgety or restless that you moved around much more than usual?",
+      "How often have you had thoughts that you would be better off dead or of hurting yourself in some way?"
+    ],
+    "options": [
+      { "value": "not-at-all", "label": "Not at all", "points": 0 },
+      { "value": "several-days", "label": "Several days", "points": 1 },
+      { "value": "more-than-half", "label": "More than half the days", "points": 2 },
+      { "value": "nearly-every-day", "label": "Nearly every day", "points": 3 }
+    ],
+    "bands": [
+      { "min": 0, "max": 4, "severity": "low", "stage": "Minimal depression" },
+      { "min": 5, "max": 9, "severity": "low", "stage": "Mild depression" },
+      { "min": 10, "max": 14, "severity": "moderate", "stage": "Moderate depression" },
+      { "min": 15, "max": 19, "severity": "high", "stage": "Moderately severe depression" },
+      { "min": 20, "max": 27, "severity": "high", "stage": "Severe depression" }
+    ],
+    "reference": "Kroenke, K., Spitzer, R. L., & Williams, J. B. (2001). The PHQ-9: validity of a brief depression severity measure. Journal of General Internal Medicine, 16(9), 606–613.",
+    "disclaimer": "This assessment is an educational tool based on validated clinical screening frameworks and does not substitute for a formal professional medical diagnosis."
+  }
+]
