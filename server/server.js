@@ -16,14 +16,67 @@ const server = http.createServer(app);
 const PORT = process.env.PORT || 5000;
 const JWT_SECRET = process.env.JWT_SECRET || 'emindcare-dev-secret-change-me';
 const JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN || '7d';
-const CLIENT_ORIGIN = process.env.CLIENT_ORIGIN || 'http://localhost:5173';
+const CLIENT_ORIGINS = (process.env.CLIENT_ORIGIN || 'http://localhost:5173')
+  .split(',')
+  .map((origin) => origin.trim())
+  .filter(Boolean);
 
-app.use(helmet({ crossOriginResourcePolicy: false }));
-app.use(cors({ origin: [CLIENT_ORIGIN, 'http://localhost:5173', 'http://127.0.0.1:5173', 'http://localhost:5000', 'http://127.0.0.1:5000', 'http://10.156.70.18:5000'], credentials: true }));
+const allowedOrigins = new Set([
+  ...CLIENT_ORIGINS,
+  'http://localhost:5173',
+  'http://127.0.0.1:5173',
+  'http://localhost:5000',
+  'http://127.0.0.1:5000',
+  'http://10.156.70.18:5000'
+]);
+
+function isPrivateHost(hostname) {
+  if (hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '::1') return true;
+  if (hostname.endsWith('.ts.net')) return true;
+  if (hostname.endsWith('.serveousercontent.com')) return true;
+  if (hostname.endsWith('.serveo.net')) return true;
+  if (hostname.endsWith('.onrender.com')) return true;
+  if (hostname.endsWith('.railway.app')) return true;
+  if (hostname.endsWith('.koyeb.app')) return true;
+  if (hostname.endsWith('.fly.dev')) return true;
+  if (process.env.RENDER_EXTERNAL_HOSTNAME && hostname === process.env.RENDER_EXTERNAL_HOSTNAME) {
+    return true;
+  }
+  const parts = hostname.split('.');
+  if (parts.length !== 4) return false;
+  const nums = parts.map(Number);
+  if (!nums.every((n) => Number.isInteger(n) && n >= 0 && n <= 255)) return false;
+  const [a, b] = nums;
+  if (a === 127) return true;
+  if (a === 10) return true;
+  if (a === 192 && b === 168) return true;
+  if (a === 172 && b >= 16 && b <= 31) return true;
+  if (a === 100 && b >= 64 && b <= 127) return true;
+  return false;
+}
+
+function corsOrigin(origin, callback) {
+  if (!origin) return callback(null, true);
+  if (allowedOrigins.has(origin)) return callback(null, true);
+  try {
+    return callback(null, isPrivateHost(new URL(origin).hostname));
+  } catch (err) {
+    return callback(null, false);
+  }
+}
+
+app.use(helmet({
+  crossOriginResourcePolicy: false,
+  contentSecurityPolicy: {
+    useDefaults: true,
+    directives: { 'upgrade-insecure-requests': null }
+  }
+}));
+app.use(cors({ origin: corsOrigin, credentials: true }));
 app.use(express.json({ limit: '1mb' }));
 
 const io = new Server(server, {
-  cors: { origin: [CLIENT_ORIGIN, 'http://localhost:5173', 'http://127.0.0.1:5173', 'http://localhost:5000', 'http://127.0.0.1:5000', 'http://10.156.70.18:5000'], credentials: true }
+  cors: { origin: corsOrigin, credentials: true }
 });
 
 /* ------------------------------------------------------------------ */
@@ -659,6 +712,39 @@ io.use((socket, next) => {
 });
 
 const onlineUsers = new Map();
+const pendingPeerDepartures = new Map();
+
+function userStillInRoom(channel, userId) {
+  const peers = io.sockets.adapter.rooms.get(channel);
+  if (!peers) return false;
+  for (const sid of peers) {
+    const peerSocket = io.sockets.sockets.get(sid);
+    if (peerSocket && String(peerSocket.user?.id) === String(userId)) return true;
+  }
+  return false;
+}
+
+function schedulePeerLeft(channel, userId) {
+  const key = `${channel}:${userId}`;
+  const existing = pendingPeerDepartures.get(key);
+  if (existing) clearTimeout(existing);
+  const timer = setTimeout(() => {
+    pendingPeerDepartures.delete(key);
+    if (!userStillInRoom(channel, userId)) {
+      io.to(channel).emit('call:peer-left', { userId });
+    }
+  }, 8000);
+  pendingPeerDepartures.set(key, timer);
+}
+
+function cancelPeerLeft(channel, userId) {
+  const key = `${channel}:${userId}`;
+  const timer = pendingPeerDepartures.get(key);
+  if (timer) {
+    clearTimeout(timer);
+    pendingPeerDepartures.delete(key);
+  }
+}
 
 io.on('connection', (socket) => {
   const userId = socket.user.id;
@@ -666,9 +752,10 @@ io.on('connection', (socket) => {
   onlineUsers.set(userId, (onlineUsers.get(userId) || 0) + 1);
   io.emit('presence:update', Array.from(onlineUsers.keys()));
 
-  socket.on('call:join', ({ room }) => {
+  socket.on('call:join', async ({ room }) => {
     if (!room) return;
     const channel = `call:${room}`;
+    cancelPeerLeft(channel, userId);
     socket.join(channel);
     const peers = io.sockets.adapter.rooms.get(channel);
     const others = peers ? peers.size - 1 : 0;
@@ -676,6 +763,44 @@ io.on('connection', (socket) => {
       socket.emit('call:peer-present', { count: others });
     }
     socket.to(channel).emit('call:user-joined', { userId });
+
+    if (others === 0) {
+      try {
+        let appointment = null;
+        const [byRoom] = await pool.query(
+          'SELECT id, patient_id, professional_id FROM appointments WHERE meeting_room = ? LIMIT 1',
+          [room]
+        );
+        appointment = byRoom[0] || null;
+        if (!appointment) {
+          const match = /^emc-appt-(\d+)$/.exec(room);
+          if (match) {
+            const [byId] = await pool.query(
+              'SELECT id, patient_id, professional_id FROM appointments WHERE id = ? LIMIT 1',
+              [match[1]]
+            );
+            appointment = byId[0] || null;
+          }
+        }
+        if (appointment) {
+          const otherId =
+            Number(appointment.patient_id) === Number(userId)
+              ? appointment.professional_id
+              : appointment.patient_id;
+          if (Number(otherId) !== Number(userId)) {
+            const [rows] = await pool.query('SELECT full_name FROM users WHERE id = ?', [userId]);
+            io.to(`user:${otherId}`).emit('call:incoming', {
+              room,
+              appointmentId: appointment.id,
+              fromId: userId,
+              fromName: rows[0]?.full_name || 'Someone'
+            });
+          }
+        }
+      } catch (err) {
+        console.error('Incoming call notify failed:', err.message);
+      }
+    }
   });
 
   socket.on('call:offer', ({ room, sdp }) => {
@@ -696,6 +821,7 @@ io.on('connection', (socket) => {
   socket.on('call:end', ({ room }) => {
     if (!room) return;
     const channel = `call:${room}`;
+    cancelPeerLeft(channel, userId);
     socket.to(channel).emit('call:ended', { from: userId });
     socket.to(channel).emit('call:peer-left', { userId });
     socket.leave(channel);
@@ -704,16 +830,20 @@ io.on('connection', (socket) => {
   socket.on('call:leave', ({ room }) => {
     if (!room) return;
     const channel = `call:${room}`;
+    cancelPeerLeft(channel, userId);
     socket.to(channel).emit('call:peer-left', { userId });
     socket.leave(channel);
   });
 
-  socket.on('disconnect', () => {
+  socket.on('disconnecting', () => {
     for (const channel of socket.rooms) {
       if (channel.startsWith('call:')) {
-        socket.to(channel).emit('call:peer-left', { userId });
+        schedulePeerLeft(channel, userId);
       }
     }
+  });
+
+  socket.on('disconnect', () => {
     const count = (onlineUsers.get(userId) || 1) - 1;
     if (count <= 0) onlineUsers.delete(userId);
     else onlineUsers.set(userId, count);
@@ -728,8 +858,17 @@ const CLIENT_DIST = path.join(__dirname, '..', 'client', 'dist');
 const hasClientBuild = fs.existsSync(path.join(CLIENT_DIST, 'index.html'));
 
 if (hasClientBuild) {
-  app.use(express.static(CLIENT_DIST, { maxAge: '1h', index: false }));
+  app.use(express.static(CLIENT_DIST, {
+    maxAge: '1h',
+    index: false,
+    setHeaders: (res, filePath) => {
+      if (filePath.endsWith('index.html')) {
+        res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+      }
+    }
+  }));
   app.get(/^(?!\/api(?:\/|$)).*/, (req, res) => {
+    res.set('Cache-Control', 'no-cache, no-store, must-revalidate');
     res.sendFile(path.join(CLIENT_DIST, 'index.html'));
   });
 }
@@ -743,6 +882,9 @@ app.use((err, req, res, next) => {
   console.error('Unhandled error:', err);
   if (err.code === 'ER_DUP_ENTRY') {
     return res.status(409).json({ message: 'A record with that value already exists.' });
+  }
+  if (['ECONNREFUSED', 'ETIMEDOUT', 'ENOTFOUND', 'PROTOCOL_CONNECTION_LOST', 'ER_ACCESS_DENIED_ERROR'].includes(err.code)) {
+    return res.status(503).json({ message: 'The database is unavailable. Please check the database settings.' });
   }
   res.status(500).json({ message: 'An unexpected server error occurred.' });
 });

@@ -9,7 +9,7 @@ export const setToken = (token) => {
   else localStorage.removeItem(TOKEN_KEY);
 };
 
-const defaultBaseURL = import.meta.env.DEV ? 'http://localhost:5000/api' : '/api';
+const defaultBaseURL = '/api';
 
 const api = axios.create({
   baseURL: import.meta.env.VITE_API_URL || defaultBaseURL,

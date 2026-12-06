@@ -113,7 +113,46 @@ const paths = {
       <path d="m22 8-6 4 6 4V8zM3 3l18 18" />
     </>
   ),
-  arrowLeft: <path d="M19 12H5M11 18l-6-6 6-6" />
+  arrowLeft: <path d="M19 12H5M11 18l-6-6 6-6" />,
+  sparkles: (
+    <>
+      <path d="M12 3l1.8 4.6L18 9.4l-4.2 1.8L12 16l-1.8-4.8L6 9.4l4.2-1.8z" />
+      <path d="M18 14l.9 2.3L21 17l-2.1.9L18 20l-.9-2.1L15 17l2.1-.7z" />
+    </>
+  ),
+  play: <path d="M8 5v14l11-7z" />,
+  pause: (
+    <>
+      <rect x="6" y="5" width="4" height="14" rx="1" />
+      <rect x="14" y="5" width="4" height="14" rx="1" />
+    </>
+  ),
+  waves: (
+    <>
+      <path d="M2 8c2 0 2 2 4 2s2-2 4-2 2 2 4 2 2-2 4-2 2 2 4 2" />
+      <path d="M2 14c2 0 2 2 4 2s2-2 4-2 2 2 4 2 2-2 4-2 2 2 4 2" />
+    </>
+  ),
+  rain: (
+    <>
+      <path d="M7 15a4 4 0 0 1 .6-8 5 5 0 0 1 9.5 1.5A3.5 3.5 0 0 1 17 15" />
+      <path d="M8 19l-1 2M12 19l-1 2M16 19l-1 2" />
+    </>
+  ),
+  wind: (
+    <>
+      <path d="M3 8h9a3 3 0 1 0-3-3" />
+      <path d="M3 12h13a3 3 0 1 1-3 3" />
+      <path d="M3 16h6" />
+    </>
+  ),
+  music: (
+    <>
+      <path d="M9 18V5l10-2v13" />
+      <circle cx="6" cy="18" r="3" />
+      <circle cx="16" cy="16" r="3" />
+    </>
+  )
 };
 
 export default function Icon({ name, size = 20, className = '', strokeWidth = 1.8 }) {

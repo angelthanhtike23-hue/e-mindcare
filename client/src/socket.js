@@ -9,7 +9,7 @@ export function connectSocket() {
   if (socket?.connected) return socket;
   if (socket) socket.disconnect();
 
-  const defaultUrl = import.meta.env.DEV ? 'http://localhost:5000' : undefined;
+  const defaultUrl = undefined;
 
   socket = io(import.meta.env.VITE_SOCKET_URL || defaultUrl, {
     auth: { token },

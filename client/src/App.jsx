@@ -11,6 +11,7 @@ import Appointments from './pages/Appointments';
 import Call from './pages/Call';
 import Assessments from './pages/Assessments';
 import Resources from './pages/Resources';
+import MindfulZone from './pages/MindfulZone';
 import Messages from './pages/Messages';
 import Profile from './pages/Profile';
 import Admin from './pages/Admin';
@@ -78,6 +79,7 @@ export default function App() {
                 />
                 <Route path="appointments" element={<Appointments />} />
                 <Route path="assessments" element={<Assessments />} />
+                <Route path="mindful" element={<MindfulZone />} />
                 <Route path="resources" element={<Resources />} />
                 <Route path="messages" element={<Messages />} />
                 <Route path="messages/:userId" element={<Messages />} />

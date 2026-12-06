@@ -11,6 +11,7 @@ const navByRole = {
     { to: '/professionals', label: 'Find a professional', icon: 'users' },
     { to: '/appointments', label: 'Appointments', icon: 'calendar' },
     { to: '/assessments', label: 'Self-assessment', icon: 'heart' },
+    { to: '/mindful', label: 'Mindful Zone', icon: 'sparkles' },
     { to: '/resources', label: 'Resource library', icon: 'book' },
     { to: '/messages', label: 'Messages', icon: 'chat' },
     { to: '/profile', label: 'My profile', icon: 'user' }
@@ -19,6 +20,7 @@ const navByRole = {
     { to: '/', label: 'Dashboard', icon: 'dashboard', end: true },
     { to: '/appointments', label: 'Appointments', icon: 'calendar' },
     { to: '/assessments', label: 'Client assessments', icon: 'heart' },
+    { to: '/mindful', label: 'Mindful Zone', icon: 'sparkles' },
     { to: '/resources', label: 'Resource library', icon: 'book' },
     { to: '/messages', label: 'Messages', icon: 'chat' },
     { to: '/profile', label: 'My profile', icon: 'user' }
@@ -28,6 +30,7 @@ const navByRole = {
     { to: '/admin', label: 'Administration', icon: 'shield' },
     { to: '/appointments', label: 'All appointments', icon: 'calendar' },
     { to: '/assessments', label: 'Assessments', icon: 'heart' },
+    { to: '/mindful', label: 'Mindful Zone', icon: 'sparkles' },
     { to: '/resources', label: 'Resource library', icon: 'book' },
     { to: '/messages', label: 'Messages', icon: 'chat' },
     { to: '/profile', label: 'My profile', icon: 'user' }
@@ -46,6 +49,7 @@ export default function Layout() {
   const location = useLocation();
   const [open, setOpen] = useState(false);
   const [live, setLive] = useState(() => Boolean(getSocket()?.connected));
+  const [incoming, setIncoming] = useState(null);
 
   const items = useMemo(() => navByRole[user?.role] || navByRole.patient, [user]);
 
@@ -54,13 +58,26 @@ export default function Layout() {
     if (!socket) return undefined;
     const onConnect = () => setLive(true);
     const onDisconnect = () => setLive(false);
+    const onIncoming = (payload) => {
+      if (!payload?.appointmentId) return;
+      if (location.pathname.startsWith(`/call/${payload.appointmentId}`)) return;
+      setIncoming(payload);
+    };
     socket.on('connect', onConnect);
     socket.on('disconnect', onDisconnect);
+    socket.on('call:incoming', onIncoming);
     return () => {
       socket.off('connect', onConnect);
       socket.off('disconnect', onDisconnect);
+      socket.off('call:incoming', onIncoming);
     };
-  }, [user?.id]);
+  }, [user?.id, location.pathname]);
+
+  useEffect(() => {
+    if (!incoming) return undefined;
+    const timer = setTimeout(() => setIncoming(null), 60000);
+    return () => clearTimeout(timer);
+  }, [incoming]);
 
   useEffect(() => () => disconnectSocket(), []);
 
@@ -79,6 +96,31 @@ export default function Layout() {
 
   return (
     <div className="app-shell">
+      {incoming ? (
+        <div className="incoming-call" role="alert">
+          <div className="incoming-call-icon">
+            <Icon name="phone" size={20} />
+          </div>
+          <div className="incoming-call-text">
+            <strong>{incoming.fromName} is calling</strong>
+            <span>Tap join to enter the secure session.</span>
+          </div>
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            onClick={() => {
+              setIncoming(null);
+              navigate(`/call/${incoming.appointmentId}?mode=video`);
+            }}
+          >
+            Join
+          </button>
+          <button type="button" className="icon-btn" onClick={() => setIncoming(null)} aria-label="Dismiss">
+            <Icon name="close" size={16} />
+          </button>
+        </div>
+      ) : null}
+
       {open ? <button type="button" className="scrim" aria-label="Close menu" onClick={() => setOpen(false)} /> : null}
 
       <aside className={`sidebar ${open ? 'sidebar-open' : ''}`}>

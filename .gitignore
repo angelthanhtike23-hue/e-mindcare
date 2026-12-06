@@ -17,6 +17,13 @@ server/.env
 server/err.log
 server/out.log
 
+# Public tunnel runtime files
+.tunnel.pid
+public-url.txt
+.serveo_key
+.serveo_key.pub
+.serveo-test.pid
+
 # Editor / OS
 .vscode/
 .idea/

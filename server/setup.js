@@ -1,20 +1,51 @@
 const mysql = require('mysql2/promise');
 const bcrypt = require('bcryptjs');
+const fs = require('fs');
 require('dotenv').config({ path: require('path').join(__dirname, '.env') });
+
+function sslOptions(flag) {
+  if (process.env.DB_SSL_CA) {
+    return {
+      minVersion: 'TLSv1.2',
+      ca: fs.readFileSync(process.env.DB_SSL_CA),
+      rejectUnauthorized: true
+    };
+  }
+  const enabled = String(flag || process.env.DB_SSL || '').toLowerCase();
+  if (
+    ['1', 'true', 'required', 'require', 'verify_identity', 'verify-ca', 'verify-full'].includes(
+      enabled
+    )
+  ) {
+    return { minVersion: 'TLSv1.2', rejectUnauthorized: false };
+  }
+  return undefined;
+}
 
 function parseDbUrl(value) {
   const u = new URL(value);
+  const sslFlag =
+    u.searchParams.get('ssl') || u.searchParams.get('ssl-mode') || u.searchParams.get('sslmode');
   return {
     host: u.hostname,
     port: u.port ? Number(u.port) : 3306,
     user: decodeURIComponent(u.username),
     password: decodeURIComponent(u.password),
-    database: u.pathname ? u.pathname.replace(/^\//, '') : undefined
+    database: u.pathname ? u.pathname.replace(/^\//, '') : undefined,
+    ssl: sslOptions(sslFlag)
   };
 }
 
 const dbUrl = process.env.DATABASE_URL || process.env.MYSQL_URL;
-const parsedUrl = dbUrl ? parseDbUrl(dbUrl) : null;
+
+let parsedUrl = null;
+if (dbUrl) {
+  try {
+    parsedUrl = parseDbUrl(dbUrl);
+  } catch (err) {
+    console.error('Invalid DATABASE_URL:', err.message);
+  }
+}
 
 const DB_NAME = parsedUrl?.database || process.env.DB_NAME || 'emindcare_db';
 
@@ -24,12 +55,17 @@ const baseConfig = parsedUrl
       port: parsedUrl.port,
       user: parsedUrl.user,
       password: parsedUrl.password,
+      ssl: parsedUrl.ssl,
+      connectTimeout: 10000,
       multipleStatements: true
     }
   : {
       host: process.env.DB_HOST || 'localhost',
+      port: process.env.DB_PORT ? Number(process.env.DB_PORT) : 3306,
       user: process.env.DB_USER || 'root',
       password: process.env.DB_PASSWORD || '',
+      ssl: sslOptions(),
+      connectTimeout: 10000,
       multipleStatements: true
     };
 

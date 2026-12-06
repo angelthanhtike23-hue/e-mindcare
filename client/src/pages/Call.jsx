@@ -6,9 +6,39 @@ import { connectSocket } from '../socket';
 import Avatar from '../components/Avatar';
 import Icon from '../components/Icon';
 
-const ICE_SERVERS = [
-  { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }
-];
+const buildIceServers = () => {
+  const raw = import.meta.env.VITE_ICE_SERVERS;
+  if (raw) {
+    try {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+    } catch {
+      /* ignore malformed override */
+    }
+  }
+
+  const servers = [
+    {
+      urls: [
+        'stun:stun.l.google.com:19302',
+        'stun:stun1.l.google.com:19302',
+        'stun:stun2.l.google.com:19302',
+        'stun:stun3.l.google.com:19302'
+      ]
+    }
+  ];
+
+  const turnUrl = import.meta.env.VITE_TURN_URL;
+  const turnUsername = import.meta.env.VITE_TURN_USERNAME;
+  const turnCredential = import.meta.env.VITE_TURN_CREDENTIAL;
+  if (turnUrl && turnUsername && turnCredential) {
+    servers.push({ urls: turnUrl, username: turnUsername, credential: turnCredential });
+  }
+
+  return servers;
+};
+
+const ICE_SERVERS = buildIceServers();
 
 const formatDuration = (seconds) => {
   const mins = String(Math.floor(seconds / 60)).padStart(2, '0');
@@ -77,7 +107,11 @@ export default function Call() {
       localStreamRef.current = null;
     }
     if (peerRef.current) {
-      peerRef.current.close();
+      try {
+        peerRef.current.close();
+      } catch {
+        /* ignore */
+      }
       peerRef.current = null;
     }
     if (localVideoRef.current) localVideoRef.current.srcObject = null;
@@ -103,22 +137,129 @@ export default function Call() {
     offeredRef.current = false;
     pendingIceRef.current = [];
 
-    const peer = new RTCPeerConnection({ iceServers: ICE_SERVERS });
-    peerRef.current = peer;
-    let mediaPromise = Promise.resolve();
-    let fallbackTimer = null;
+    const otherId =
+      user?.role === 'professional' ? appointment.patient_id : appointment.professional_id;
+    const polite = String(user?.id ?? '') > String(otherId ?? '');
+
     let active = true;
+    let fallbackTimer = null;
+    let joinedOnce = false;
+    let mediaStream = null;
+    let remoteStream = null;
+    let mediaPromise = Promise.resolve();
+
+    const attachLocal = () => {
+      const el = localVideoRef.current;
+      if (!el || !mediaStream) return;
+      if (el.srcObject !== mediaStream) el.srcObject = mediaStream;
+      const played = el.play?.();
+      if (played?.catch) played.catch(() => {});
+    };
+
+    const attachRemote = (stream) => {
+      const el = remoteVideoRef.current;
+      if (!el) return;
+      if (el.srcObject !== stream) el.srcObject = stream;
+      const played = el.play?.();
+      if (played?.catch) {
+        played.catch(() => {
+          el.muted = true;
+          const retry = el.play?.();
+          if (retry?.catch) retry.catch(() => {});
+        });
+      }
+    };
 
     const flushIce = async () => {
       const queued = pendingIceRef.current;
       pendingIceRef.current = [];
+      const pc = peerRef.current;
+      if (!pc) return;
       for (const candidate of queued) {
         try {
-          await peer.addIceCandidate(new RTCIceCandidate(candidate));
+          await pc.addIceCandidate(new RTCIceCandidate(candidate));
         } catch {
           /* ignore stale candidates */
         }
       }
+    };
+
+    const createOffer = async () => {
+      const pc = peerRef.current;
+      if (!pc || endedRef.current || pc.signalingState === 'closed') return;
+      if (pc.signalingState === 'have-local-offer') return;
+      await mediaPromise;
+      if (endedRef.current || !peerRef.current) return;
+      try {
+        const offer = await pc.createOffer();
+        await pc.setLocalDescription(offer);
+        socket.emit('call:offer', { room, sdp: pc.localDescription });
+        setStatus('Ringing...');
+      } catch {
+        setError('Could not start the call. Please try again.');
+      }
+    };
+
+    const buildPeer = () => {
+      const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
+
+      pc.ontrack = (event) => {
+        if (event.streams && event.streams.length > 0) {
+          attachRemote(event.streams[0]);
+        } else {
+          if (!remoteStream) remoteStream = new MediaStream();
+          if (!remoteStream.getTracks().some((track) => track.id === event.track.id)) {
+            remoteStream.addTrack(event.track);
+          }
+          attachRemote(remoteStream);
+        }
+        setConnected(true);
+        setEnded(false);
+        setStatus('Connected');
+      };
+
+      pc.onicecandidate = (event) => {
+        if (event.candidate) socket.emit('call:ice', { room, candidate: event.candidate });
+      };
+
+      pc.onconnectionstatechange = () => {
+        if (pc.connectionState === 'connected') {
+          setConnected(true);
+          setStatus('Connected');
+        } else if (pc.connectionState === 'failed') {
+          setConnected(false);
+          if (!endedRef.current) {
+            setStatus('Connection lost. Reconnecting...');
+            offeredRef.current = false;
+            try {
+              pc.restartIce();
+            } catch {
+              /* ignore */
+            }
+            createOffer();
+          }
+        }
+      };
+
+      if (mediaStream) {
+        mediaStream.getTracks().forEach((track) => pc.addTrack(track, mediaStream));
+      }
+
+      return pc;
+    };
+
+    peerRef.current = buildPeer();
+
+    const rebuildPeer = () => {
+      if (peerRef.current) {
+        try {
+          peerRef.current.close();
+        } catch {
+          /* ignore */
+        }
+      }
+      pendingIceRef.current = [];
+      peerRef.current = buildPeer();
     };
 
     const start = async () => {
@@ -140,9 +281,13 @@ export default function Call() {
           stream.getTracks().forEach((track) => track.stop());
           return;
         }
+        mediaStream = stream;
         localStreamRef.current = stream;
-        if (localVideoRef.current) localVideoRef.current.srcObject = stream;
-        stream.getTracks().forEach((track) => peer.addTrack(track, stream));
+        attachLocal();
+        const pc = peerRef.current;
+        if (!pc) return;
+        stream.getTracks().forEach((track) => pc.addTrack(track, stream));
+        joinedOnce = true;
         socket.emit('call:join', { room });
         setStatus('Waiting for the other person to join...');
       } catch (err) {
@@ -156,65 +301,45 @@ export default function Call() {
       }
     };
 
-    peer.ontrack = (event) => {
-      const [remote] = event.streams;
-      if (!remote) return;
-      if (remoteVideoRef.current) remoteVideoRef.current.srcObject = remote;
-      setConnected(true);
-      setEnded(false);
-      setStatus('Connected');
-    };
-
-    peer.onicecandidate = (event) => {
-      if (event.candidate) socket.emit('call:ice', { room, candidate: event.candidate });
-    };
-
-    peer.onconnectionstatechange = () => {
-      if (peer.connectionState === 'connected') {
-        setConnected(true);
-        setStatus('Connected');
-      } else if (peer.connectionState === 'failed') {
-        setConnected(false);
-        setStatus('Connection failed. Please try joining again.');
-      }
-    };
-
-    const makeOffer = async () => {
-      if (offeredRef.current || endedRef.current || peer.signalingState === 'closed') return;
-      offeredRef.current = true;
-      await mediaPromise;
-      try {
-        const offer = await peer.createOffer();
-        await peer.setLocalDescription(offer);
-        socket.emit('call:offer', { room, sdp: offer });
-        setStatus('Ringing...');
-      } catch {
-        setError('Could not start the call. Please try again.');
-      }
-    };
-
     const onUserJoined = () => {
-      if (!endedRef.current) makeOffer();
+      if (endedRef.current) return;
+      setEnded(false);
+      offeredRef.current = false;
+      createOffer();
     };
 
     const onPeerPresent = () => {
-      setStatus('You are in the room. Connecting...');
+      if (endedRef.current) return;
+      setStatus('Connecting...');
       offeredRef.current = false;
+      if (fallbackTimer) clearTimeout(fallbackTimer);
       fallbackTimer = setTimeout(() => {
-        if (!peer.remoteDescription && !endedRef.current) makeOffer();
-      }, 2500);
+        const pc = peerRef.current;
+        if (pc && !pc.remoteDescription && !endedRef.current) createOffer();
+      }, 6000);
     };
 
     const onOffer = async ({ sdp }) => {
-      if (!sdp || peer.remoteDescription) return;
+      if (!sdp || endedRef.current) return;
       if (fallbackTimer) clearTimeout(fallbackTimer);
       await mediaPromise;
+      const pc = peerRef.current;
+      if (!pc || endedRef.current || pc.signalingState === 'closed') return;
+      const description = new RTCSessionDescription(sdp);
+      if (pc.signalingState === 'have-local-offer') {
+        if (!polite) return;
+        try {
+          await pc.setLocalDescription({ type: 'rollback' });
+        } catch {
+          /* ignore */
+        }
+      }
       try {
-        await peer.setRemoteDescription(new RTCSessionDescription(sdp));
+        await pc.setRemoteDescription(description);
         await flushIce();
-        const answer = await peer.createAnswer();
-        await peer.setLocalDescription(answer);
-        socket.emit('call:answer', { room, sdp: answer });
+        const answer = await pc.createAnswer();
+        await pc.setLocalDescription(answer);
+        socket.emit('call:answer', { room, sdp: pc.localDescription });
         setStatus('Connecting...');
       } catch {
         setError('Unable to accept this call.');
@@ -222,9 +347,11 @@ export default function Call() {
     };
 
     const onAnswer = async ({ sdp }) => {
-      if (!sdp || peer.remoteDescription) return;
+      if (!sdp || endedRef.current) return;
+      const pc = peerRef.current;
+      if (!pc || pc.signalingState !== 'have-local-offer') return;
       try {
-        await peer.setRemoteDescription(new RTCSessionDescription(sdp));
+        await pc.setRemoteDescription(new RTCSessionDescription(sdp));
         await flushIce();
       } catch {
         setError('Unable to complete the connection.');
@@ -233,12 +360,14 @@ export default function Call() {
 
     const onIce = async ({ candidate }) => {
       if (!candidate) return;
-      if (!peer.remoteDescription) {
+      const pc = peerRef.current;
+      if (!pc) return;
+      if (!pc.remoteDescription) {
         pendingIceRef.current.push(candidate);
         return;
       }
       try {
-        await peer.addIceCandidate(new RTCIceCandidate(candidate));
+        await pc.addIceCandidate(new RTCIceCandidate(candidate));
       } catch {
         /* ignore stale candidates */
       }
@@ -252,13 +381,32 @@ export default function Call() {
       setStatus('The call has ended.');
     };
 
+    const onPeerLeft = () => {
+      setConnected(false);
+      if (remoteVideoRef.current) remoteVideoRef.current.srcObject = null;
+      offeredRef.current = false;
+      setStatus('The other person left the call.');
+      setEnded(true);
+      setSeconds(0);
+    };
+
+    const onConnect = () => {
+      if (!joinedOnce || endedRef.current) return;
+      setStatus('Reconnecting...');
+      offeredRef.current = false;
+      rebuildPeer();
+      attachLocal();
+      socket.emit('call:join', { room });
+    };
+
+    socket.on('connect', onConnect);
     socket.on('call:user-joined', onUserJoined);
     socket.on('call:peer-present', onPeerPresent);
     socket.on('call:offer', onOffer);
     socket.on('call:answer', onAnswer);
     socket.on('call:ice', onIce);
     socket.on('call:ended', onEnded);
-    socket.on('call:peer-left', onEnded);
+    socket.on('call:peer-left', onPeerLeft);
 
     mediaPromise = start();
 
@@ -266,17 +414,18 @@ export default function Call() {
       active = false;
       endedRef.current = true;
       if (fallbackTimer) clearTimeout(fallbackTimer);
+      socket.off('connect', onConnect);
       socket.off('call:user-joined', onUserJoined);
       socket.off('call:peer-present', onPeerPresent);
       socket.off('call:offer', onOffer);
       socket.off('call:answer', onAnswer);
       socket.off('call:ice', onIce);
       socket.off('call:ended', onEnded);
-      socket.off('call:peer-left', onEnded);
+      socket.off('call:peer-left', onPeerLeft);
       socket.emit('call:leave', { room });
       stopMedia();
     };
-  }, [appointment, mode, stopMedia]);
+  }, [appointment, mode, stopMedia, user?.id, user?.role]);
 
   useEffect(() => {
     if (!connected) return undefined;
